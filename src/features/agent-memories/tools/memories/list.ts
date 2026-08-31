@@ -72,6 +72,7 @@ Create some memories using the create_memory tool to get started!`
 
         const memoryList = sortedMemories.map((memory, index) => {
           return `**${index + 1}. ${memory.title}**
+ID: ${memory.id}
 Content: ${memory.content.substring(0, 150)}${memory.content.length > 150 ? '...' : ''}
 Category: ${memory.category || 'Not specified'}
 Created: ${new Date(memory.createdAt).toLocaleString()}`;
