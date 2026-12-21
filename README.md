@@ -477,6 +477,7 @@ We're grateful to the open-source community and the following projects that make
 ### File Storage & Search
 - **JSON** - Simple, human-readable data format for memory storage
 - **Text Search** - Efficient content-based search across memory files
+- **[ReMynd MCP](https://github.com/move37-com/remynd-mcp)** - MCP server for ReMynd — gives Claude Code, Codex, or any MCP agent access to local photographic memory stored on your computer by default.
 
 ### Special Thanks
 - **Open Source Community** - For creating the tools and libraries that make this project possible
