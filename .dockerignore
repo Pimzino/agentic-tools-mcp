@@ -1,0 +1,13 @@
+.git
+.gitignore
+node_modules
+dist
+coverage
+test
+docs
+.env
+.env.*
+.agentic-tools-mcp
+logs
+*.log
+*.tgz

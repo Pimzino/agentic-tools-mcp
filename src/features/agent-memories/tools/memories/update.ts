@@ -15,7 +15,7 @@ export function createUpdateMemoryTool(storage: MemoryStorage) {
       id: z.string(),
       title: z.string().optional(),
       content: z.string().optional(),
-      metadata: z.record(z.any()).optional(),
+      metadata: z.record(z.string(), z.any()).optional(),
       category: z.string().optional()
     },
     handler: async ({

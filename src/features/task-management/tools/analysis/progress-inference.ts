@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { getWorkingDirectorySchema } from '../../../../utils/storage-config.js';
 import { Task } from '../../models/task.js';
 import { Storage } from '../../storage/storage.js';
 import { readdir, readFile, stat } from 'fs/promises';
@@ -13,7 +14,7 @@ export function createProgressInferenceTool(storage: Storage, getWorkingDirector
     name: 'infer_task_progress',
     description: 'Analyze the codebase to infer which tasks appear to be completed based on code changes, file creation, and implementation evidence. Intelligent progress inference feature for automatic task completion tracking.',
     inputSchema: z.object({
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       projectId: z.string().optional().describe('Filter analysis to a specific project'),
       scanDepth: z.number().min(1).max(5).optional().default(3).describe('Directory depth to scan for code files'),
       fileExtensions: z.array(z.string()).optional().default(['.js', '.ts', '.jsx', '.tsx', '.py', '.java', '.cs', '.go', '.rs']).describe('File extensions to analyze'),

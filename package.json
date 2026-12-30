@@ -5,13 +5,16 @@
   "main": "dist/index.js",
   "type": "module",
   "bin": {
-    "agentic-tools-mcp": "dist/index.js"
+    "agentic-tools-mcp": "dist/index.js",
+    "agentic-tools-mcp-http": "dist/http.js"
   },
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
     "start": "node dist/index.js",
-    "prepublishOnly": "npm run build"
+    "start:http": "node dist/http.js",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "prepublishOnly": "npm run build && npm test"
   },
   "keywords": [
     "mcp",
@@ -27,8 +30,8 @@
   "author": "Pimzino",
   "license": "MIT",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.12.0",
-    "zod": "^3.22.4"
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
@@ -39,7 +42,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/pimzino/agentic-tools-mcp.git"
+    "url": "https://github.com/enavro/agentic-tools-mcp.git"
   },
   "files": [
     "dist/**/*",

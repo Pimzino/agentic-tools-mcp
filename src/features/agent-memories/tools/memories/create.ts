@@ -16,7 +16,7 @@ export function createCreateMemoryTool(storage: MemoryStorage) {
     inputSchema: {
       title: z.string(),
       content: z.string(),
-      metadata: z.record(z.any()).optional(),
+      metadata: z.record(z.string(), z.any()).optional(),
       category: z.string().optional()
     },
     handler: async ({

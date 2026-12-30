@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { getWorkingDirectorySchema } from '../../../../utils/storage-config.js';
 import { Task } from '../../models/task.js';
 import { Storage } from '../../storage/storage.js';
 import { FileStorage as MemoryFileStorage } from '../../../agent-memories/storage/file-storage.js';
@@ -17,7 +18,7 @@ export function createTaskResearchTool(
     name: 'research_task',
     description: 'Guide the AI agent to perform comprehensive web research for a task, with intelligent research suggestions and automatic memory storage of findings. Combines web research capabilities with local knowledge caching.',
     inputSchema: z.object({
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       taskId: z.string().describe('ID of the task to research'),
       researchAreas: z.array(z.string()).optional().describe('Specific areas to research (auto-generated if not provided)'),
       saveToMemories: z.boolean().optional().default(true).describe('Whether to save research findings to memories'),

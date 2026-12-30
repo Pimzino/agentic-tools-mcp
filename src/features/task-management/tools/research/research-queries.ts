@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { getWorkingDirectorySchema } from '../../../../utils/storage-config.js';
 import { Task } from '../../models/task.js';
 import { Storage } from '../../storage/storage.js';
 
@@ -16,7 +17,7 @@ export function createResearchQueriesGeneratorTool(
     name: 'generate_research_queries',
     description: 'Generate intelligent, targeted web search queries for task research. Provides structured search strategies to help AI agents find the most relevant information efficiently.',
     inputSchema: z.object({
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       taskId: z.string().describe('ID of the task to generate research queries for'),
       queryTypes: z.array(z.enum(['implementation', 'best_practices', 'troubleshooting', 'alternatives', 'performance', 'security', 'examples', 'tools'])).optional().describe('Types of queries to generate'),
       includeAdvanced: z.boolean().optional().default(false).describe('Include advanced search operators and techniques'),

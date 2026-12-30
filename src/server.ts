@@ -2,7 +2,13 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { FileStorage } from './features/task-management/storage/file-storage.js';
 import { FileStorage as MemoryFileStorage } from './features/agent-memories/storage/file-storage.js';
 import { getVersion } from './utils/version.js';
-import { StorageConfig, resolveWorkingDirectory, getWorkingDirectoryDescription } from './utils/storage-config.js';
+import {
+  StorageConfig,
+  resolveWorkingDirectory,
+  assertFixedStorageLayout,
+  getWorkingDirectoryDescription,
+  getWorkingDirectorySchema
+} from './utils/storage-config.js';
 import { z } from 'zod';
 
 // Project tools
@@ -42,11 +48,20 @@ import { createProgressInferenceTool } from './features/task-management/tools/an
 import { createTaskResearchTool } from './features/task-management/tools/research/task-research.js';
 import { createResearchQueriesGeneratorTool } from './features/task-management/tools/research/research-queries.js';
 
+let storageOperationQueue: Promise<void> = Promise.resolve();
+
+function enqueueStorageOperation<T>(operation: () => Promise<T>): Promise<T> {
+  const result = storageOperationQueue.then(operation, operation);
+  storageOperationQueue = result.then(() => undefined, () => undefined);
+  return result;
+}
+
 /**
  * Create storage instance for a specific working directory
  */
-async function createStorage(workingDirectory: string, config: StorageConfig): Promise<FileStorage> {
-  const resolvedDirectory = resolveWorkingDirectory(workingDirectory, config);
+async function createStorage(workingDirectory: string | undefined, config: StorageConfig): Promise<FileStorage> {
+  const resolvedDirectory = await resolveWorkingDirectory(workingDirectory, config);
+  await assertFixedStorageLayout(resolvedDirectory, config);
   const storage = new FileStorage(resolvedDirectory);
   await storage.initialize();
   return storage;
@@ -55,8 +70,9 @@ async function createStorage(workingDirectory: string, config: StorageConfig): P
 /**
  * Create memory storage instance for a specific working directory
  */
-async function createMemoryStorage(workingDirectory: string, config: StorageConfig): Promise<MemoryFileStorage> {
-  const resolvedDirectory = resolveWorkingDirectory(workingDirectory, config);
+async function createMemoryStorage(workingDirectory: string | undefined, config: StorageConfig): Promise<MemoryFileStorage> {
+  const resolvedDirectory = await resolveWorkingDirectory(workingDirectory, config);
+  await assertFixedStorageLayout(resolvedDirectory, config);
   const storage = new MemoryFileStorage(resolvedDirectory);
   await storage.initialize();
   return storage;
@@ -72,12 +88,29 @@ export async function createServer(config: StorageConfig = { useGlobalDirectory:
     version: getVersion()
   });
 
+  const registerTool = (...args: any[]): any => {
+    const callback = args[args.length - 1];
+    if (typeof callback === 'function') {
+      args[args.length - 1] = async (input: any, extra: any) => {
+        const normalizedInput = config.storageRoot
+          ? {
+              ...input,
+              workingDirectory: await resolveWorkingDirectory(input?.workingDirectory, config)
+            }
+          : input;
+        const operation = () => callback(normalizedInput, extra);
+        return config.storageRoot ? enqueueStorageOperation(operation) : operation();
+      };
+    }
+    return (server.tool as any).apply(server, args);
+  };
+
   // Register project management tools
-  server.tool(
+  registerTool(
     'list_projects',
     'Discover and overview all your projects with comprehensive details and progress insights. Perfect for getting a bird\'s-eye view of your work portfolio, tracking project status, and quickly navigating between different initiatives in your workspace with project-specific storage.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config))
+      workingDirectory: getWorkingDirectorySchema(config)
     },
     async ({ workingDirectory }: { workingDirectory: string }) => {
       try {
@@ -96,11 +129,11 @@ export async function createServer(config: StorageConfig = { useGlobalDirectory:
     }
   );
 
-  server.tool(
+  registerTool(
     'create_project',
     'Launch new projects with structured organization and detailed documentation. Establishes a solid foundation for task management with Git-trackable project data, enabling seamless collaboration and progress tracking across your development workflow.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       name: z.string().describe('The name of the new project'),
       description: z.string().describe('A detailed description of the project')
     },
@@ -121,11 +154,11 @@ export async function createServer(config: StorageConfig = { useGlobalDirectory:
     }
   );
 
-  server.tool(
+  registerTool(
     'get_project',
     'Access comprehensive project details including metadata, creation dates, and current status. Essential for project analysis, reporting, and understanding project context when planning tasks or reviewing progress in your development workflow.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       id: z.string().describe('The unique identifier of the project to retrieve')
     },
     async ({ workingDirectory, id }: { workingDirectory: string; id: string }) => {
@@ -145,11 +178,11 @@ export async function createServer(config: StorageConfig = { useGlobalDirectory:
     }
   );
 
-  server.tool(
+  registerTool(
     'update_project',
     'Evolve and refine your project information as requirements change and scope develops. Maintain accurate project documentation with flexible updates to names and descriptions, ensuring your project data stays current and meaningful throughout the development lifecycle.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       id: z.string().describe('The unique identifier of the project to update'),
       name: z.string().optional().describe('New name for the project (optional)'),
       description: z.string().optional().describe('New description for the project (optional)')
@@ -171,11 +204,11 @@ export async function createServer(config: StorageConfig = { useGlobalDirectory:
     }
   );
 
-  server.tool(
+  registerTool(
     'delete_project',
     'Safely remove completed or obsolete projects from your workspace with built-in confirmation safeguards. Permanently cleans up project data while protecting against accidental deletions, helping maintain an organized and current project portfolio.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       id: z.string().describe('The unique identifier of the project to delete'),
       confirm: z.boolean().describe('Must be set to true to confirm deletion (safety measure)')
     },
@@ -197,11 +230,11 @@ export async function createServer(config: StorageConfig = { useGlobalDirectory:
   );
 
   // Register task management tools
-  server.tool(
+  registerTool(
     'list_tasks',
     'Explore and organize your task portfolio with intelligent filtering and comprehensive progress tracking. View all tasks across projects or focus on specific project tasks, perfect for sprint planning, progress reviews, and maintaining productivity momentum.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       projectId: z.string().describe('ID of the project to list tasks for'),
       parentId: z.string().optional().describe('Filter to tasks under this parent (optional)'),
       showHierarchy: z.boolean().optional().describe('Show tasks in hierarchical tree format (default: true)'),
@@ -230,11 +263,11 @@ export async function createServer(config: StorageConfig = { useGlobalDirectory:
     }
   );
 
-  server.tool(
+  registerTool(
     'create_task',
     'Transform project goals into actionable, trackable tasks with advanced features including dependencies, priorities, complexity estimation, and workflow management. Build structured workflows that break down complex projects into manageable components with unlimited hierarchy depth.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       name: z.string().describe('The name/title of the new task'),
       details: z.string().describe('Detailed description of what the task involves'),
       projectId: z.string().describe('The ID of the project this task belongs to'),
@@ -275,11 +308,11 @@ export async function createServer(config: StorageConfig = { useGlobalDirectory:
     }
   );
 
-  server.tool(
+  registerTool(
     'get_task',
     'Deep-dive into task specifics with comprehensive details including progress status, creation history, and full context. Essential for task analysis, status reporting, and understanding dependencies when planning work or conducting progress reviews.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       id: z.string().describe('The unique identifier of the task to retrieve')
     },
     async ({ workingDirectory, id }: { workingDirectory: string; id: string }) => {
@@ -299,11 +332,11 @@ export async function createServer(config: StorageConfig = { useGlobalDirectory:
     }
   );
 
-  server.tool(
+  registerTool(
     'update_task',
     'Adapt and refine tasks with comprehensive updates including dependencies, priorities, complexity, status, tags, and time tracking. Keep your workflow current and accurate with advanced project management capabilities including unlimited hierarchy movement.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       id: z.string().describe('The unique identifier of the task to update'),
       name: z.string().optional().describe('New name/title for the task (optional)'),
       details: z.string().optional().describe('New detailed description for the task (optional)'),
@@ -348,11 +381,11 @@ export async function createServer(config: StorageConfig = { useGlobalDirectory:
     }
   );
 
-  server.tool(
+  registerTool(
     'delete_task',
     'Streamline your workflow by safely removing obsolete or completed tasks with built-in confirmation protection. Maintain a clean, focused task environment while preventing accidental data loss through required confirmation safeguards.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       id: z.string().describe('The unique identifier of the task to delete'),
       confirm: z.boolean().describe('Must be set to true to confirm deletion (safety measure)')
     },
@@ -373,11 +406,11 @@ export async function createServer(config: StorageConfig = { useGlobalDirectory:
     }
   );
 
-  server.tool(
+  registerTool(
     'migrate_subtasks',
     'Migrate existing subtasks to the unified task model. This tool converts all subtasks to tasks with parentId for unlimited nesting depth. Run this once after upgrading to ensure data compatibility.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config))
+      workingDirectory: getWorkingDirectorySchema(config)
     },
     async ({ workingDirectory }: { workingDirectory: string }) => {
       try {
@@ -487,11 +520,11 @@ An error occurred during migration: ${error instanceof Error ? error.message : '
     }
   );
 
-  server.tool(
+  registerTool(
     'move_task',
     'Move a task to a different parent in the hierarchy. Set newParentId to move under another task, or leave empty to move to top level. Supports unlimited nesting depth.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       taskId: z.string().describe('The unique identifier of the task to move'),
       newParentId: z.string().optional().describe('The ID of the new parent task (optional - leave empty for top level)')
     },
@@ -592,11 +625,11 @@ An error occurred during migration: ${error instanceof Error ? error.message : '
   );
 
   // Register subtask management tools
-  server.tool(
+  registerTool(
     'list_subtasks',
     'Navigate your detailed work breakdown with granular subtask visibility and flexible filtering options. Perfect for sprint planning, daily standups, and detailed progress tracking across the complete project hierarchy from high-level goals to specific implementation steps.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       taskId: z.string().optional().describe('Filter subtasks to only those belonging to this task (optional)'),
       projectId: z.string().optional().describe('Filter subtasks to only those in this project (optional)')
     },
@@ -617,11 +650,11 @@ An error occurred during migration: ${error instanceof Error ? error.message : '
     }
   );
 
-  server.tool(
+  registerTool(
     'create_subtask',
     'Break down complex tasks into precise, actionable subtasks with detailed specifications and clear ownership. Enable granular progress tracking and team coordination by decomposing work into manageable, measurable components within your hierarchical project structure.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       name: z.string().describe('The name/title of the new subtask'),
       details: z.string().describe('Detailed description of what the subtask involves'),
       taskId: z.string().describe('The ID of the parent task this subtask belongs to')
@@ -643,11 +676,11 @@ An error occurred during migration: ${error instanceof Error ? error.message : '
     }
   );
 
-  server.tool(
+  registerTool(
     'get_subtask',
     'Examine subtask details with comprehensive context including parent task relationships, progress status, and implementation specifics. Essential for detailed work planning, progress assessment, and understanding the complete scope of granular work items.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       id: z.string().describe('The unique identifier of the subtask to retrieve')
     },
     async ({ workingDirectory, id }: { workingDirectory: string; id: string }) => {
@@ -667,11 +700,11 @@ An error occurred during migration: ${error instanceof Error ? error.message : '
     }
   );
 
-  server.tool(
+  registerTool(
     'update_subtask',
     'Fine-tune subtask specifications and track completion progress with flexible updates to names, descriptions, and status. Maintain accurate, up-to-date work records that reflect evolving requirements and real-time progress in your detailed project execution.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       id: z.string().describe('The unique identifier of the subtask to update'),
       name: z.string().optional().describe('New name/title for the subtask (optional)'),
       details: z.string().optional().describe('New detailed description for the subtask (optional)'),
@@ -694,11 +727,11 @@ An error occurred during migration: ${error instanceof Error ? error.message : '
     }
   );
 
-  server.tool(
+  registerTool(
     'delete_subtask',
     'Clean up your detailed work breakdown by safely removing completed or obsolete subtasks with confirmation safeguards. Maintain focus on current priorities while preserving data integrity through required confirmation protocols.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       id: z.string().describe('The unique identifier of the subtask to delete'),
       confirm: z.boolean().describe('Must be set to true to confirm deletion (safety measure)')
     },
@@ -720,14 +753,14 @@ An error occurred during migration: ${error instanceof Error ? error.message : '
   );
 
   // Register agent memory management tools
-  server.tool(
+  registerTool(
     'create_memory',
     'Capture and preserve important information, insights, or context as searchable memories with intelligent file-based storage. Ideal for building a knowledge base of user preferences, technical decisions, project context, or any information you want to remember and retrieve later with organized categorization.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       title: z.string().describe('Short title for the memory (max 50 characters for better file organization)'),
       content: z.string().describe('Detailed memory content/text (no character limit)'),
-      metadata: z.record(z.any()).optional().describe('Optional metadata as key-value pairs for additional context'),
+      metadata: z.record(z.string(), z.any()).optional().describe('Optional metadata as key-value pairs for additional context'),
       category: z.string().optional().describe('Optional category to organize memories (e.g., "user_preferences", "project_context")')
     },
     async ({ workingDirectory, title, content, metadata, category }: {
@@ -753,11 +786,11 @@ An error occurred during migration: ${error instanceof Error ? error.message : '
     }
   );
 
-  server.tool(
+  registerTool(
     'search_memories',
     'Intelligently search through your stored memories using advanced text matching algorithms to quickly find relevant information. Features multi-field search across titles, content, and metadata with customizable relevance scoring - perfect for retrieving past decisions, preferences, or contextual information when you need it most.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       query: z.string().describe('The search query text to find matching memories'),
       limit: z.number().min(1).max(100).optional().describe('Maximum number of results to return (default: 10)'),
       threshold: z.number().min(0).max(1).optional().describe('Minimum relevance threshold 0-1 (default: 0.3)'),
@@ -786,11 +819,11 @@ An error occurred during migration: ${error instanceof Error ? error.message : '
     }
   );
 
-  server.tool(
+  registerTool(
     'get_memory',
     'Access comprehensive memory details including full content, metadata, creation history, and categorization. Essential for reviewing stored knowledge, understanding context, and retrieving complete information when making decisions or referencing past insights.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       id: z.string().describe('The unique identifier of the memory to retrieve')
     },
     async ({ workingDirectory, id }: { workingDirectory: string; id: string }) => {
@@ -810,11 +843,11 @@ An error occurred during migration: ${error instanceof Error ? error.message : '
     }
   );
 
-  server.tool(
+  registerTool(
     'list_memories',
     'Browse and explore your knowledge repository with organized memory listings and flexible category filtering. Perfect for reviewing stored information, discovering patterns in your knowledge base, and maintaining awareness of your accumulated insights and decisions.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       category: z.string().optional().describe('Filter to memories in this specific category'),
       limit: z.number().min(1).max(1000).optional().describe('Maximum number of memories to return (default: 50)')
     },
@@ -839,15 +872,15 @@ An error occurred during migration: ${error instanceof Error ? error.message : '
     }
   );
 
-  server.tool(
+  registerTool(
     'update_memory',
     'Evolve and refine your stored knowledge with flexible updates to content, categorization, and metadata. Keep your memory repository current and accurate as understanding deepens, ensuring your knowledge base remains a reliable source of up-to-date insights and decisions.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       id: z.string().describe('The unique identifier of the memory to update'),
       title: z.string().optional().describe('New title for the memory (max 50 characters for better file organization)'),
       content: z.string().optional().describe('New detailed content for the memory (no character limit)'),
-      metadata: z.record(z.any()).optional().describe('New metadata as key-value pairs (replaces existing metadata)'),
+      metadata: z.record(z.string(), z.any()).optional().describe('New metadata as key-value pairs (replaces existing metadata)'),
       category: z.string().optional().describe('New category for organizing the memory')
     },
     async ({ workingDirectory, id, title, content, metadata, category }: {
@@ -874,11 +907,11 @@ An error occurred during migration: ${error instanceof Error ? error.message : '
     }
   );
 
-  server.tool(
+  registerTool(
     'delete_memory',
     'Safely remove outdated or irrelevant memories from your knowledge repository with built-in confirmation safeguards. Maintain a clean, focused memory collection while protecting against accidental loss of valuable information through required confirmation protocols.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       id: z.string().describe('The unique identifier of the memory to delete'),
       confirm: z.boolean().describe('Must be set to true to confirm deletion (safety measure)')
     },
@@ -900,11 +933,11 @@ An error occurred during migration: ${error instanceof Error ? error.message : '
   );
 
   // Register advanced task management tools
-  server.tool(
+  registerTool(
     'parse_prd',
     'Parse a Product Requirements Document (PRD) and automatically generate structured tasks with dependencies, priorities, and complexity estimates. Transform high-level requirements into actionable task breakdowns with intelligent analysis.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       projectId: z.string().describe('ID of the project to add tasks to'),
       prdContent: z.string().describe('Content of the Product Requirements Document to parse'),
       generateSubtasks: z.boolean().optional().default(true).describe('Whether to generate subtasks for complex tasks'),
@@ -935,11 +968,11 @@ An error occurred during migration: ${error instanceof Error ? error.message : '
     }
   );
 
-  server.tool(
+  registerTool(
     'get_next_task_recommendation',
     'Get intelligent recommendations for the next task to work on based on dependencies, priorities, complexity, and current project status. Smart task recommendation engine for optimal workflow management and productivity.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       projectId: z.string().optional().describe('Filter recommendations to a specific project'),
       maxRecommendations: z.number().min(1).max(10).optional().default(3).describe('Maximum number of task recommendations to return'),
       considerComplexity: z.boolean().optional().default(true).describe('Whether to factor in task complexity for recommendations'),
@@ -970,11 +1003,11 @@ An error occurred during migration: ${error instanceof Error ? error.message : '
     }
   );
 
-  server.tool(
+  registerTool(
     'analyze_task_complexity',
     'Analyze task complexity and suggest breaking down overly complex tasks into smaller, manageable subtasks. Intelligent complexity analysis to identify tasks that should be split for better productivity and progress tracking.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       taskId: z.string().optional().describe('Specific task ID to analyze (if not provided, analyzes all tasks)'),
       projectId: z.string().optional().describe('Filter analysis to a specific project'),
       complexityThreshold: z.number().min(1).max(10).optional().default(7).describe('Complexity threshold above which tasks should be broken down'),
@@ -1005,11 +1038,11 @@ An error occurred during migration: ${error instanceof Error ? error.message : '
     }
   );
 
-  server.tool(
+  registerTool(
     'infer_task_progress',
     'Analyze the codebase to infer which tasks appear to be completed based on code changes, file creation, and implementation evidence. Intelligent progress inference to automatically track task completion from code analysis.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       projectId: z.string().optional().describe('Filter analysis to a specific project'),
       scanDepth: z.number().min(1).max(5).optional().default(3).describe('Directory depth to scan for code files'),
       fileExtensions: z.array(z.string()).optional().default(['.js', '.ts', '.jsx', '.tsx', '.py', '.java', '.cs', '.go', '.rs']).describe('File extensions to analyze'),
@@ -1041,11 +1074,11 @@ An error occurred during migration: ${error instanceof Error ? error.message : '
   );
 
   // Register research tools (hybrid web + memory approach)
-  server.tool(
+  registerTool(
     'research_task',
     'Guide the AI agent to perform comprehensive web research for a task, with intelligent research suggestions and automatic memory storage of findings. Combines web research capabilities with local knowledge caching for optimal research workflow.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       taskId: z.string().describe('ID of the task to research'),
       researchAreas: z.array(z.string()).optional().describe('Specific areas to research (auto-generated if not provided)'),
       saveToMemories: z.boolean().optional().default(true).describe('Whether to save research findings to memories'),
@@ -1077,11 +1110,11 @@ An error occurred during migration: ${error instanceof Error ? error.message : '
     }
   );
 
-  server.tool(
+  registerTool(
     'generate_research_queries',
     'Generate intelligent, targeted web search queries for task research. Provides structured search strategies to help AI agents find the most relevant information efficiently with optimized search terms and techniques.',
     {
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       taskId: z.string().describe('ID of the task to generate research queries for'),
       queryTypes: z.array(z.enum(['implementation', 'best_practices', 'troubleshooting', 'alternatives', 'performance', 'security', 'examples', 'tools'])).optional().describe('Types of queries to generate'),
       includeAdvanced: z.boolean().optional().default(false).describe('Include advanced search operators and techniques'),

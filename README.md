@@ -86,7 +86,7 @@ This MCP server is part of a complete task and memory management ecosystem:
 - `update_memory` - Edit memory title, content, metadata, or categorization
 - `delete_memory` - Delete a memory (requires confirmation)
 
-**Important**: All tools require a `workingDirectory` parameter to specify where the data should be stored. This enables project-specific task and memory management.
+**Important**: In the default project-specific and `--claude` global modes, tools use `workingDirectory` to select storage. In fixed-root HTTP/container mode, `workingDirectory` is optional and must be the exact configured root when supplied.
 
 ## Installation
 
@@ -128,6 +128,37 @@ npx -y @pimzino/agentic-tools-mcp --claude
 - For AI assistants that work across multiple projects
 
 **Note**: When using `--claude` flag, the `workingDirectory` parameter in all tools is ignored and the global directory is used instead.
+
+### Streamable HTTP and fixed shared storage
+
+The existing STDIO entry point remains available. HTTP mode uses a fresh
+Streamable HTTP transport at `/mcp` and requires a fixed absolute storage root
+and bearer token:
+
+```bash
+export AGENTIC_TOOLS_MCP_STORAGE_ROOT=/data
+export AGENTIC_TOOLS_MCP_BEARER_TOKEN='replace-with-a-long-random-token'
+npm run start:http
+```
+
+In this mode `workingDirectory` is optional and defaults to the configured
+root. A supplied value must be that exact absolute root; relative paths,
+parent segments, other directories, and symlink escapes are rejected. Task and
+memory data remains below `<root>/.agentic-tools-mcp/`.
+
+The HTTP server rejects missing, malformed, duplicate, non-UTF8, incorrect, and
+rotated bearer tokens. Tokens in query strings are not accepted. Host and
+Origin validation, a 1 MiB request-body limit, and a fixed-window rate limit
+are enabled by default. `GET /health` checks storage without exposing MCP
+operations. Allowed hosts and origins can be set with comma-separated
+`AGENTIC_TOOLS_MCP_ALLOWED_HOSTS` and
+`AGENTIC_TOOLS_MCP_ALLOWED_ORIGINS`; origins are denied by default.
+
+The fork publishes a distinct GHCR image, for example
+`ghcr.io/enavro/agentic-tools-mcp@sha256:<immutable-digest>`. Run it with a
+writable host directory mounted at `/data`, a bearer token supplied through the
+environment or secret manager, and no direct host port when it is behind a
+reverse proxy. The image runs as non-root UID/GID 10000.
 
 ### With Claude Desktop
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { getWorkingDirectorySchema } from '../../../../utils/storage-config.js';
 import { Task } from '../../models/task.js';
 import { Storage } from '../../storage/storage.js';
 
@@ -11,7 +12,7 @@ export function createNextTaskRecommendationTool(storage: Storage, getWorkingDir
     name: 'get_next_task_recommendation',
     description: 'Get intelligent recommendations for the next task to work on based on dependencies, priorities, complexity, and current project status. Smart task recommendation engine for optimal workflow management.',
     inputSchema: z.object({
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       projectId: z.string().optional().describe('Filter recommendations to a specific project'),
       maxRecommendations: z.number().min(1).max(10).optional().default(3).describe('Maximum number of task recommendations to return'),
       considerComplexity: z.boolean().optional().default(true).describe('Whether to factor in task complexity for recommendations'),

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { getWorkingDirectorySchema } from '../../../../utils/storage-config.js';
 import { Task, CreateTaskInput } from '../../models/task.js';
 import { Storage } from '../../storage/storage.js';
 
@@ -11,7 +12,7 @@ export function createComplexityAnalysisTool(storage: Storage, getWorkingDirecto
     name: 'analyze_task_complexity',
     description: 'Analyze task complexity and suggest breaking down overly complex tasks into smaller, manageable subtasks. Intelligent complexity analysis feature for better productivity and progress tracking.',
     inputSchema: z.object({
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       taskId: z.string().optional().describe('Specific task ID to analyze (if not provided, analyzes all tasks)'),
       projectId: z.string().optional().describe('Filter analysis to a specific project'),
       complexityThreshold: z.number().min(1).max(10).optional().default(7).describe('Complexity threshold above which tasks should be broken down'),

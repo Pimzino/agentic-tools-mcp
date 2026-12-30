@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { getWorkingDirectorySchema } from '../../../../utils/storage-config.js';
 import { randomUUID } from 'crypto';
 import { Task, CreateTaskInput } from '../../models/task.js';
 import { Project } from '../../models/project.js';
@@ -13,7 +14,7 @@ export function createParsePRDTool(storage: Storage, getWorkingDirectoryDescript
     name: 'parse_prd',
     description: 'Parse a Product Requirements Document (PRD) and automatically generate structured tasks with dependencies, priorities, and complexity estimates. This tool analyzes PRD content and creates a comprehensive task breakdown with intelligent analysis.',
     inputSchema: z.object({
-      workingDirectory: z.string().describe(getWorkingDirectoryDescription(config)),
+      workingDirectory: getWorkingDirectorySchema(config),
       projectId: z.string().describe('ID of the project to add tasks to'),
       prdContent: z.string().describe('Content of the Product Requirements Document to parse'),
       generateSubtasks: z.boolean().optional().default(true).describe('Whether to generate subtasks for complex tasks'),
